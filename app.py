@@ -1,91 +1,112 @@
-from pathlib import Path
 import hashlib
 import io
+import zipfile
+from pathlib import Path
 
-from PIL import Image, UnidentifiedImageError
+import numpy as np
+from PIL import Image, ImageOps, UnidentifiedImageError
 import streamlit as st
 from inference import NAMES, load_models, reconstruct
 
 ROOT = Path(__file__).resolve().parent
-st.set_page_config(page_title="Fieldscope · Crop reconstruction", page_icon="🌱", layout="wide")
+st.set_page_config(page_title="Fieldscope | Photo studio", page_icon="🌿", layout="wide")
 st.markdown("""<style>
-[data-testid="stSidebar"] {background:#17392e}
-[data-testid="stSidebar"] :is(h1,h2,h3,p,label,span) {color:#f0f5ec}
-.block-container {max-width:1240px;padding-top:2.7rem}
-h1 {font-family:Georgia,serif!important;font-weight:500!important;letter-spacing:-.045em}
-[data-testid="stImage"] img {border-radius:8px}
-</style>""", unsafe_allow_html=True)
-st.sidebar.title("Fieldscope")
-st.sidebar.caption("Agricultural super-resolution")
-view = st.sidebar.radio("Workspace", ["Reconstruction studio", "Test results"])
-st.sidebar.divider()
-st.sidebar.caption("ITIM 85 · 4× single-image super-resolution")
+.block-container{max-width:1140px;padding-top:3rem}
+h1,h2,h3{font-family:system-ui!important;letter-spacing:-.04em}
+.stApp{background:#f6f8f5}
+[data-testid="stVerticalBlockBorderWrapper"]{background:white;border-radius:16px}
+button[kind="primary"]{background:#246442;border-color:#246442}
+</style>""",unsafe_allow_html=True)
+st.caption("FIELDSCOPE  /  AGRICULTURAL IMAGING")
+st.title("Photo enlargement studio")
+st.write("Upload a plant photo to compare three estimates of how it would look at a higher resolution.")
+studio, scores = st.tabs(["Photo studio", "Model results"])
+with scores:
+    st.subheader("Results on 79 held-out crop pairs")
+    st.table([dict(Model=n,PSNR=p,SSIM=s,LPIPS=l) for n,p,s,l in [
+        ("SRGAN",22.1228,.6276,.2527),("SR3",20.0928,.4252,.4280),
+        ("SwinIR",23.1242,.6950,.2857),("Bicubic",21.4282,.5703,.5206)]])
+    st.caption("Higher PSNR and SSIM indicate closer pixel and structure matches. Lower LPIPS indicates a closer perceptual match.")
+@st.cache_resource
+def models():
+    # Restore missing deployment assets from the group's existing package.
+    archive = ROOT/"Fieldscope_Streamlit.zip"
+    if archive.is_file():
+        with zipfile.ZipFile(archive) as z:
+            for item in z.namelist():
+                if item.startswith("models/") and len(Path(item).parts)==2 and ".." not in Path(item).parts and not item.endswith("/"):
+                    dest=ROOT/item
+                    if not dest.exists():
+                        dest.parent.mkdir(exist_ok=True)
+                        dest.write_bytes(z.read(item))
+    return load_models()
 
-if view == "Test results":
-    st.title("Test results")
-    st.write("All methods received the same 79 held-out crops. Times are mean inference times on the Tesla T4 used for evaluation.")
-    st.table([
-        {"Method":name,"PSNR ↑ (dB)":psnr,"SSIM ↑":ssim,"LPIPS ↓":lpips,"Time (ms)":ms}
-        for name, psnr, ssim, lpips, ms in [
-            ("SRGAN","22.1228","0.6276","0.2527",7.7),("SR3","20.0928","0.4252","0.4280",201.2),
-            ("SwinIR","23.1242","0.6950","0.2857",35.7),("Bicubic","21.4282","0.5703","0.5206",0.3)]
-    ])
-    st.write("SwinIR recorded the highest pixel fidelity (PSNR) and structural similarity (SSIM). SRGAN had the smallest perceptual distance (LPIPS) and the shortest runtime among the three trained models.")
-    st.stop()
+def enlarge(im, bar):
+    w,h=im.size
+    if im.size==(64,64):
+        return reconstruct(im,models())
+    pad=np.pad(np.asarray(im),((8,64),(8,64),(0,0)),mode="edge")
+    padded=Image.fromarray(pad)
+    canvases={n:Image.new("RGB",(4*w,4*h)) for n in NAMES}
+    total=((w+47)//48)*((h+47)//48)
+    count=0
+    for y in range(0,h,48):
+        for x in range(0,w,48):
+            tiles=reconstruct(padded.crop((x,y,x+64,y+64)),models())
+            for n,raw in tiles.items():
+                with Image.open(io.BytesIO(raw)) as tile:
+                    center=tile.crop((32,32,32+4*min(48,w-x),32+4*min(48,h-y)))
+                    canvases[n].paste(center,(4*x,4*y))
+            count+=1
+            bar.progress(count/total,text=f"Processing region {count} of {total}")
+    results={}
+    for n,canvas in canvases.items():
+        buf=io.BytesIO()
+        canvas.save(buf,"PNG")
+        results[n]=buf.getvalue()
+    return results
 
-st.title("Reconstruction studio")
-st.write("Compare how three trained models reconstruct fine detail from the same low-resolution crop.")
-source = st.radio("Input source", ["Sample crop", "Upload image"], horizontal=True)
-if source == "Sample crop":
-    raw = (ROOT / "sample.png").read_bytes()
-    name = "Sample crop"
-else:
-    upload = st.file_uploader("Choose a 64 × 64 pixel crop", type=["png","jpg","jpeg"], help="Use a PNG or JPEG up to 2 MB. Images are processed on the app server.")
-    if upload is None:
-        st.info("Choose an image to preview it and compare the three models.")
-        st.stop()
-    raw, name = upload.getvalue(), upload.name
-
-try:
-    with Image.open(io.BytesIO(raw)) as opened:
-        if opened.format not in ("PNG","JPEG") or opened.size != (64,64):
-            st.warning(f"Your image is {opened.width} × {opened.height}. Choose a 64 × 64 PNG or JPEG crop.")
-            st.stop()
-        image = opened.convert("RGB")
-except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-    st.error("This file could not be read as a PNG or JPEG.")
-    st.stop()
-
-digest = hashlib.sha256(raw).hexdigest()
-with st.container(border=True):
-    preview, controls = st.columns([1,4])
-    preview.image(image, width=100)
-    controls.subheader("Input crop")
-    controls.caption(f"{name} · 64 × 64 pixels → 256 × 256 pixels")
-    run = controls.button("Compare models", type="primary")
-if run:
+with studio:
+    upload=st.file_uploader("Choose a photo",type=["png","jpeg","jpg","webp"],help="Leave empty to try the project sample.")
+    raw=upload.getvalue() if upload else (ROOT/"sample.png").read_bytes()
     try:
-        with st.spinner("Reconstructing with SRGAN, SR3 and SwinIR…"):
-            bundle = st.cache_resource(load_models)()
-            st.session_state["result"] = (digest, reconstruct(image, bundle))
-    except Exception as error:
-        st.exception(error)
+        with Image.open(io.BytesIO(raw)) as opened:
+            if opened.width*opened.height>32000000:
+                st.warning("Please export a copy under 32 megapixels for this hosted demo.")
+                st.stop()
+            im=ImageOps.exif_transpose(opened).convert("RGB")
+    except (OSError,UnidentifiedImageError,Image.DecompressionBombError):
+        st.error("This image could not be decoded. Try a JPEG or PNG copy.")
         st.stop()
-saved = st.session_state.get("result")
-if saved and saved[0] == digest:
-    outputs = saved[1]
-    st.subheader("Your reconstructions")
-elif source == "Sample crop":
-    outputs = {n:(ROOT/"examples"/f"{n}.png").read_bytes() for n in NAMES}
-    st.subheader("Sample reconstructions")
-    st.caption("Saved outputs for this sample. Select Compare models to run it live.")
-else:
-    st.stop()
-descriptions = {"SRGAN":"Adversarial generator", "SR3":"Diffusion · 20 steps", "SwinIR":"Transformer"}
-for column, model in zip(st.columns(3), NAMES):
-    with column.container(border=True):
-        st.subheader(model)
-        st.caption(descriptions[model])
-        st.image(outputs[model], use_container_width=True)
-        st.download_button("Download PNG", outputs[model], file_name=f"{model}-256.png", mime="image/png", key=model)
-st.caption("Each output is an estimate. Fine textures can differ from those in the original high-resolution image.")
+    with st.container(border=True):
+        left,right=st.columns([1,2])
+        left.image(im,width=240)
+        right.subheader(upload.name if upload else "Sample plant photo")
+        right.write(f"Original · {im.width} × {im.height} pixels")
+        work=im.copy()
+        if max(im.size)>512:
+            bounded=right.checkbox("Use a faster preview (up to 512 pixels on the long edge)",value=True)
+            if bounded:
+                work.thumbnail((512,512),Image.Resampling.LANCZOS)
+            elif im.width*im.height>1000000:
+                right.warning("Full-size processing on this server supports up to 1 megapixel. Enable preview or upload a smaller copy.")
+                st.stop()
+        right.caption(f"Working input {work.width} × {work.height}  →  output {work.width*4} × {work.height*4}")
+        run=right.button("Generate 4× comparison",type="primary")
+    key=(hashlib.sha256(raw).digest(),work.size)
+    if run:
+        bar=st.progress(0,text="Loading the three models…")
+        try:
+            st.session_state.result=(key,enlarge(work,bar))
+        except (RuntimeError,OSError,ValueError,KeyError) as exc:
+            st.error(f"Could not complete reconstruction: {exc}")
+        finally:
+            bar.empty()
+    result=st.session_state.get("result")
+    if result and result[0]==key:
+        for col,n in zip(st.columns(3),NAMES):
+            with col.container(border=True):
+                st.subheader(n)
+                st.image(result[1][n],use_container_width=True)
+                st.download_button("Download PNG",result[1][n],file_name=n+"-4x.png",mime="image/png",key=n)
+    st.caption("The models estimate missing texture from agricultural training examples. Very small or blurred features may look plausible while differing from the original.")
