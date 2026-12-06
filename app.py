@@ -104,6 +104,20 @@ with studio:
             bar.empty()
     result=st.session_state.get("result")
     if result and result[0]==key:
+        st.subheader("Inspect a detail")
+        st.caption("Compare the same region of the working input at the same magnification. Bicubic is the standard resize baseline.")
+        model = st.selectbox("Model to inspect", ["SwinIR", "SRGAN", "SR3"])
+        side = min(40, work.width, work.height)
+        def offset(label, length):
+            return st.slider(label, 0, length-side, (length-side)//2) if length > side else 0
+        x = offset("Horizontal position", work.width)
+        y = offset("Vertical position", work.height)
+        box = (4*x, 4*y, 4*(x+side), 4*(y+side))
+        baseline = work.resize((4*work.width, 4*work.height), Image.Resampling.BICUBIC)
+        with Image.open(io.BytesIO(result[1][model])) as output:
+            for column, title, photo in zip(st.columns(2), ["Standard resize (bicubic)", model], [baseline, output]):
+                column.image(photo.crop(box).resize((320,320), Image.Resampling.NEAREST), caption=title, width=320)
+        st.subheader("Full images")
         for col,n in zip(st.columns(3),NAMES):
             with col.container(border=True):
                 st.subheader(n)
