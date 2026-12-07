@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 import streamlit as st
-from inference import NAMES, load_models, reconstruct
+from inference import NAMES, load_models, reconstruct, tile_seed, to_rgb
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="Fieldscope | Photo studio", page_icon="🌿", layout="wide")
@@ -20,6 +20,7 @@ button[kind="primary"]{background:#246442;border-color:#246442}
 st.caption("FIELDSCOPE  /  AGRICULTURAL IMAGING")
 st.title("Photo enlargement studio")
 st.write("Upload a plant photo to compare three estimates of how it would look at a higher resolution.")
+st.caption("How it works: upload a photo, press Generate, then compare the SRGAN, SR3 and SwinIR results with a standard resize. PNG, JPG and WebP are supported; small or low-resolution photos work best.")
 studio, scores = st.tabs(["Photo studio", "Model results"])
 with scores:
     st.subheader("Results on 79 held-out crop pairs")
@@ -27,6 +28,7 @@ with scores:
         ("SRGAN",22.1228,.6276,.2527),("SR3",20.0928,.4252,.4280),
         ("SwinIR",23.1242,.6950,.2857),("Bicubic",21.4282,.5703,.5206)]])
     st.caption("Higher PSNR and SSIM indicate closer pixel and structure matches. Lower LPIPS indicates a closer perceptual match.")
+DESCRIPTIONS={"SRGAN":"Adversarial model: crisp texture, may add detail that was not there","SR3":"Diffusion model: builds the image step by step, can look noisy","SwinIR":"Transformer model: usually the closest match to the original"}
 @st.cache_resource
 def models():
     # Restore missing deployment assets from the group's existing package.
@@ -44,7 +46,8 @@ def models():
 def enlarge(im, bar):
     w,h=im.size
     if im.size==(64,64):
-        return reconstruct(im,models())
+        with st.spinner("Running SRGAN, SR3 and SwinIR…"):
+            return reconstruct(im,models())
     pad=np.pad(np.asarray(im),((8,64),(8,64),(0,0)),mode="edge")
     padded=Image.fromarray(pad)
     canvases={n:Image.new("RGB",(4*w,4*h)) for n in NAMES}
@@ -52,13 +55,13 @@ def enlarge(im, bar):
     count=0
     for y in range(0,h,48):
         for x in range(0,w,48):
-            tiles=reconstruct(padded.crop((x,y,x+64,y+64)),models())
+            tiles=reconstruct(padded.crop((x,y,x+64,y+64)),models(),tile_seed(x//48,y//48))
             for n,raw in tiles.items():
                 with Image.open(io.BytesIO(raw)) as tile:
                     center=tile.crop((32,32,32+4*min(48,w-x),32+4*min(48,h-y)))
                     canvases[n].paste(center,(4*x,4*y))
             count+=1
-            bar.progress(count/total,text=f"Processing region {count} of {total}")
+            bar.progress(count/total,text=f"Running SRGAN, SR3 and SwinIR · region {count} of {total}")
     results={}
     for n,canvas in canvases.items():
         buf=io.BytesIO()
@@ -67,18 +70,19 @@ def enlarge(im, bar):
     return results
 
 with studio:
-    upload=st.file_uploader("Choose a photo",type=["png","jpeg","jpg","webp"],help="Leave empty to try the project sample.")
+    upload=st.file_uploader("Choose a photo",type=["png","jpeg","jpg","webp"],help="PNG, JPG or WebP. Leave empty to try the project sample.")
     raw=upload.getvalue() if upload else (ROOT/"sample.png").read_bytes()
     try:
         with Image.open(io.BytesIO(raw)) as opened:
             if opened.width*opened.height>32000000:
                 st.warning("Please export a copy under 32 megapixels for this hosted demo.")
                 st.stop()
-            im=ImageOps.exif_transpose(opened).convert("RGB")
+            im=to_rgb(ImageOps.exif_transpose(opened))
     except (OSError,UnidentifiedImageError,Image.DecompressionBombError):
         st.error("This image could not be decoded. Try a JPEG or PNG copy.")
         st.stop()
-    if upload and min(im.size) >= 256 and st.checkbox("Test against the original photo"):
+    if upload and min(im.size) >= 256 and st.checkbox("Test against the original photo (synthetic clean-downscale test)"):
+        st.info("Synthetic test: the input is a clean bicubic 64 × 64 shrink of a sharp region, the same way the training images were made. It does not reflect real blurry, noisy or compressed photos, so results here look better than on real uploads.")
         st.caption("Choose a 256 × 256 region of a sharp photo. Only a 64 × 64 bicubic reduction goes into the models.")
         def position(label, length):
             return st.slider(label, 0, length - 256, (length - 256)//2) if length > 256 else 0
@@ -109,28 +113,35 @@ with studio:
                     for col, title, err in zip(st.columns(2), ["Bicubic error", name+" error"], [ea, eb]):
                         col.image(np.clip(err*4,0,255).astype("uint8"), caption=title+" · brighter means larger error (4× display gain)", width=256)
         st.stop()
+    if not upload:
+        st.info("You are looking at the project sample. Upload your own photo above to try it.")
     with st.container(border=True):
         left,right=st.columns([1,2])
         left.image(im,width=240)
         right.subheader(upload.name if upload else "Sample plant photo")
         right.write(f"Original · {im.width} × {im.height} pixels")
         work=im.copy()
+        box=(0,0,im.width,im.height)
         if max(im.size)>512:
-            bounded=right.checkbox("Use a faster preview (up to 512 pixels on the long edge)",value=True)
-            if bounded:
-                work.thumbnail((512,512),Image.Resampling.LANCZOS)
-            elif im.width*im.height>1000000:
-                right.warning("Full-size processing on this server supports up to 1 megapixel. Enable preview or upload a smaller copy.")
-                st.stop()
+            side=256
+            right.info(f"This photo is already high-res. Choose a {min(side,im.width)} × {min(side,im.height)} pixel region to enlarge; the full photo is not shrunk.")
+            def region(label, length):
+                return right.slider(label, 0, length-side, (length-side)//2, key=label) if length > side else 0
+            rx=region("Region X", im.width)
+            ry=region("Region Y", im.height)
+            box=(rx,ry,rx+min(side,im.width),ry+min(side,im.height))
+            work=im.crop(box)
         right.caption(f"Working input {work.width} × {work.height}  →  output {work.width*4} × {work.height*4}")
         run=right.button("Generate 4× comparison",type="primary")
-    key=(hashlib.sha256(raw).digest(),work.size)
+    key=(hashlib.sha256(raw).digest(),box)
     if run:
         bar=st.progress(0,text="Loading the three models…")
         try:
             st.session_state.result=(key,enlarge(work,bar))
         except (RuntimeError,OSError,ValueError,KeyError) as exc:
-            st.error(f"Could not complete reconstruction: {exc}")
+            st.error("Something went wrong while enlarging this photo. Try a smaller region or a different copy of the photo.")
+            with st.expander("Technical details"):
+                st.code(str(exc))
         finally:
             bar.empty()
     result=st.session_state.get("result")
@@ -152,6 +163,7 @@ with studio:
         for col,n in zip(st.columns(3),NAMES):
             with col.container(border=True):
                 st.subheader(n)
-                st.image(result[1][n],use_container_width=True)
+                st.caption(f"{DESCRIPTIONS[n]} · {work.width*4} × {work.height*4} pixels")
+                st.image(result[1][n],width=320)
                 st.download_button("Download PNG",result[1][n],file_name=n+"-4x.png",mime="image/png",key=n)
     st.caption("The models estimate missing texture from agricultural training examples. Very small or blurred features may look plausible while differing from the original.")
