@@ -30,8 +30,8 @@ While doing this work, keep CPU inference and reasonable latency (NFR-1, NFR-2, 
 
 - [ ] Apply Real-ESRGAN-style degradation on the fly: two rounds of blur, resize, noise and JPEG at quality 30–95 — FR-12, C-2
 - [x] Fine-tune SwinIR first from the current `best.pth` — FR-12, C-2
-- [ ] Retrain SRGAN: L1 warm-up, then GAN training with the discriminator reset — FR-12, C-2
-- [ ] Retrain SR3 and try 50 DDIM steps; drop SR3 if it still trails bicubic — FR-12, C-2
+- [x] Retrain SRGAN: L1 warm-up, then GAN training with the discriminator reset — FR-12, C-2
+- [x] Retrain SR3 and try 50 DDIM steps; drop SR3 if it still trails bicubic — FR-12, C-2
 - [ ] Validate on a degraded validation set plus 20–30 real phone photos — FR-12
 
 ## M5 — Re-export and deploy
@@ -47,3 +47,4 @@ Runtime still loads the TorchScript graphs from the committed `Fieldscope_Stream
 - **2026-12-07** — Diagnosis done. The inference pipeline matches training; the failures come from clean-bicubic-only training data. The dataset scan found the pairs intact and no leakage. Root docs drafted, awaiting review and commit.
 - **2026-12-07** — M2 app cleanup done on `fix/m2-app-cleanup` (FR-7 to FR-11), plus one light usability polish commit at Boon's request. M1 CI and PR template dropped per Boon, quick job, no CI. Delivered through a PR at Boon's request.
 - **2026-12-08** — SwinIR fine-tuned with realistic degradation and swapped into `Fieldscope_Streamlit.zip` (realistic-capped test PSNR 19.80→20.88, SSIM 0.467→0.508, LPIPS 0.575→0.485; old clean test dropped 24.13→23.04, as expected). SRGAN and SR3 unchanged for now.
+- **2026-12-08** — Fine-tuned SRGAN and SR3 with realistic degradation and swapped them into `Fieldscope_Streamlit.zip`. Realistic-capped test, old→new: SRGAN PSNR 19.90→19.95, LPIPS 0.503→0.447; SR3 PSNR 18.79→19.31, LPIPS 0.605→0.426. SR3 also improved on the clean set.
