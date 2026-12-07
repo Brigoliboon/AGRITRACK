@@ -115,16 +115,19 @@ with studio:
         right.subheader(upload.name if upload else "Sample plant photo")
         right.write(f"Original · {im.width} × {im.height} pixels")
         work=im.copy()
+        box=(0,0,im.width,im.height)
         if max(im.size)>512:
-            bounded=right.checkbox("Use a faster preview (up to 512 pixels on the long edge)",value=True)
-            if bounded:
-                work.thumbnail((512,512),Image.Resampling.LANCZOS)
-            elif im.width*im.height>1000000:
-                right.warning("Full-size processing on this server supports up to 1 megapixel. Enable preview or upload a smaller copy.")
-                st.stop()
+            side=256
+            right.info(f"This photo is already high-res. Choose a {min(side,im.width)} × {min(side,im.height)} pixel region to enlarge; the full photo is not shrunk.")
+            def region(label, length):
+                return right.slider(label, 0, length-side, (length-side)//2, key=label) if length > side else 0
+            rx=region("Region X", im.width)
+            ry=region("Region Y", im.height)
+            box=(rx,ry,rx+min(side,im.width),ry+min(side,im.height))
+            work=im.crop(box)
         right.caption(f"Working input {work.width} × {work.height}  →  output {work.width*4} × {work.height*4}")
         run=right.button("Generate 4× comparison",type="primary")
-    key=(hashlib.sha256(raw).digest(),work.size)
+    key=(hashlib.sha256(raw).digest(),box)
     if run:
         bar=st.progress(0,text="Loading the three models…")
         try:
