@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 import streamlit as st
-from inference import NAMES, load_models, reconstruct
+from inference import NAMES, load_models, reconstruct, tile_seed
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="Fieldscope | Photo studio", page_icon="🌿", layout="wide")
@@ -52,7 +52,7 @@ def enlarge(im, bar):
     count=0
     for y in range(0,h,48):
         for x in range(0,w,48):
-            tiles=reconstruct(padded.crop((x,y,x+64,y+64)),models())
+            tiles=reconstruct(padded.crop((x,y,x+64,y+64)),models(),tile_seed(x//48,y//48))
             for n,raw in tiles.items():
                 with Image.open(io.BytesIO(raw)) as tile:
                     center=tile.crop((32,32,32+4*min(48,w-x),32+4*min(48,h-y)))

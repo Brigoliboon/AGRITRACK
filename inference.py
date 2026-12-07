@@ -12,6 +12,12 @@ from torch.nn import functional as F
 ROOT = Path(__file__).resolve().parent
 NAMES = ("SRGAN", "SR3", "SwinIR")
 LOCK = Lock()
+SEED = 85000
+
+
+def tile_seed(tile_x=0, tile_y=0, base=SEED):
+    # Deterministic per-tile SR3 noise seed; tile (0, 0) keeps the original seed.
+    return base + 100003 * tile_y + tile_x
 
 
 def load_models():
@@ -40,7 +46,7 @@ def png(tensor):
 
 
 @torch.inference_mode()
-def reconstruct(image, bundle):
+def reconstruct(image, bundle, seed=SEED):
     nets, steps = bundle
     if image.size != (64, 64):
         raise ValueError("Choose a 64 × 64 pixel crop.")
@@ -49,7 +55,7 @@ def reconstruct(image, bundle):
     with LOCK:
         results = {name: png(nets[name](lr)) for name in ("SRGAN", "SwinIR")}
         cond = F.interpolate(lr, scale_factor=4, mode="bicubic", align_corners=False).clamp(0, 1)
-        x = torch.randn(cond.shape, generator=torch.Generator().manual_seed(85000))
+        x = torch.randn(cond.shape, generator=torch.Generator().manual_seed(seed))
         for t, a, s, ap, sp in steps:
             v = nets["SR3"](x, cond, torch.tensor([t], dtype=torch.long))
             x0 = a*x - s*v
