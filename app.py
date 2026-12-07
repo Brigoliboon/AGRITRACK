@@ -152,6 +152,6 @@ with studio:
         for col,n in zip(st.columns(3),NAMES):
             with col.container(border=True):
                 st.subheader(n)
-                st.image(result[1][n],use_container_width=True)
+                st.image(result[1][n],width=320)
                 st.download_button("Download PNG",result[1][n],file_name=n+"-4x.png",mime="image/png",key=n)
     st.caption("The models estimate missing texture from agricultural training examples. Very small or blurred features may look plausible while differing from the original.")
