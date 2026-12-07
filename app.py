@@ -78,6 +78,37 @@ with studio:
     except (OSError,UnidentifiedImageError,Image.DecompressionBombError):
         st.error("This image could not be decoded. Try a JPEG or PNG copy.")
         st.stop()
+    if upload and min(im.size) >= 256 and st.checkbox("Test against the original photo"):
+        st.caption("Choose a 256 × 256 region of a sharp photo. Only a 64 × 64 bicubic reduction goes into the models.")
+        def position(label, length):
+            return st.slider(label, 0, length - 256, (length - 256)//2) if length > 256 else 0
+        x = position("Reference crop X", im.width)
+        y = position("Reference crop Y", im.height)
+        reference = im.crop((x,y,x+256,y+256))
+        small = reference.resize((64,64), Image.Resampling.BICUBIC)
+        a,b = st.columns(2)
+        a.image(reference, caption="Original reference", width=256)
+        b.image(small.resize(reference.size, Image.Resampling.NEAREST), caption="Actual input · pixels magnified", width=256)
+        token = (hashlib.sha256(raw).digest(), x, y)
+        if st.button("Reconstruct this region", type="primary"):
+            with st.spinner("Running the three models"):
+                st.session_state.trial = (token, reconstruct(small, models()))
+        trial = st.session_state.get("trial")
+        if trial and trial[0] == token:
+            name = st.selectbox("Compare model", NAMES, index=list(NAMES).index("SwinIR"))
+            with Image.open(io.BytesIO(trial[1][name])) as output:
+                baseline = small.resize(reference.size, Image.Resampling.BICUBIC)
+                for col, title, photo in zip(st.columns(3), ["Bicubic", name, "Original reference"], [baseline, output, reference]):
+                    col.image(photo, caption=title, width=256)
+                def error(photo):
+                    return np.abs(np.asarray(photo,dtype=float)-np.asarray(reference,dtype=float)).mean(axis=2)
+                ea, eb = error(baseline), error(output)
+                st.caption("Mean absolute RGB error in pixel levels (0–255). Lower is closer to this reference.")
+                st.write(f"Bicubic {ea.mean():.2f} · {name} {eb.mean():.2f}")
+                if st.checkbox("Locate errors"):
+                    for col, title, err in zip(st.columns(2), ["Bicubic error", name+" error"], [ea, eb]):
+                        col.image(np.clip(err*4,0,255).astype("uint8"), caption=title+" · brighter means larger error (4× display gain)", width=256)
+        st.stop()
     with st.container(border=True):
         left,right=st.columns([1,2])
         left.image(im,width=240)
