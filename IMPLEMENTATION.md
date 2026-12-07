@@ -5,18 +5,18 @@ Milestones in order. Each item cites its requirement id in [REQUIREMENTS.md](REQ
 ## M1 — Docs and CI
 
 - [ ] Write `REQUIREMENTS.md`, `IMPLEMENTATION.md`, `AGENTS.md` and update `README.md` (drafted, awaiting review — not yet merged) — FR-1–FR-12, NFR-1–NFR-3, C-1–C-4
-- [ ] Add minimal CI: `ruff` lint plus an import/smoke check of `inference.py` — NFR-3, C-1
-- [ ] Add a PR template (What / Covers / Tests / Notes) — C-1
+- [-] Add minimal CI: `ruff` lint plus an import/smoke check of `inference.py` — NFR-3, C-1 — **dropped per Boon 2026-12-07, quick job, no CI**
+- [-] Add a PR template (What / Covers / Tests / Notes) — C-1 — **dropped per Boon 2026-12-07, quick job, no CI**
 
 ## M2 — App cleanup
 
 While doing this work, keep CPU inference and reasonable latency (NFR-1, NFR-2, C-1).
 
-- [ ] Show full-size SRGAN, SR3 and SwinIR outputs on the page instead of thumbnails — FR-7
-- [ ] Stop pre-shrinking uploads over 512 px; upscale small images or a chosen crop, and say "already high-res" when appropriate — FR-8
-- [ ] Label the test mode as synthetic, or add a realistic-degradation option — FR-9
-- [ ] Use a per-tile SR3 noise seed instead of the fixed 85000 — FR-10
-- [ ] Handle alpha channels and 16-bit PNGs correctly — FR-11
+- [x] Show full-size SRGAN, SR3 and SwinIR outputs on the page instead of thumbnails — FR-7
+- [x] Stop pre-shrinking uploads over 512 px; upscale small images or a chosen crop, and say "already high-res" when appropriate — FR-8
+- [x] Label the test mode as synthetic, or add a realistic-degradation option — FR-9
+- [x] Use a per-tile SR3 noise seed instead of the fixed 85000 — FR-10
+- [x] Handle alpha channels and 16-bit PNGs correctly — FR-11
 
 ## M3 — Dataset rebuild
 
@@ -45,3 +45,4 @@ Runtime still loads the TorchScript graphs from the committed `Fieldscope_Stream
 ## Progress log
 
 - **2026-12-07** — Diagnosis done. The inference pipeline matches training; the failures come from clean-bicubic-only training data. The dataset scan found the pairs intact and no leakage. Root docs drafted, awaiting review and commit.
+- **2026-12-07** — M2 app cleanup done on `fix/m2-app-cleanup` (FR-7 to FR-11), plus one light usability polish commit at Boon's request. M1 CI and PR template dropped per Boon, quick job, no CI. Pushed straight to main at Boon's request (rush, exception to the PR flow).
