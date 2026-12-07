@@ -78,7 +78,8 @@ with studio:
     except (OSError,UnidentifiedImageError,Image.DecompressionBombError):
         st.error("This image could not be decoded. Try a JPEG or PNG copy.")
         st.stop()
-    if upload and min(im.size) >= 256 and st.checkbox("Test against the original photo"):
+    if upload and min(im.size) >= 256 and st.checkbox("Test against the original photo (synthetic clean-downscale test)"):
+        st.info("Synthetic test: the input is a clean bicubic 64 × 64 shrink of a sharp region, the same way the training images were made. It does not reflect real blurry, noisy or compressed photos, so results here look better than on real uploads.")
         st.caption("Choose a 256 × 256 region of a sharp photo. Only a 64 × 64 bicubic reduction goes into the models.")
         def position(label, length):
             return st.slider(label, 0, length - 256, (length - 256)//2) if length > 256 else 0
