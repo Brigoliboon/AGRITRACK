@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 import streamlit as st
-from inference import NAMES, load_models, reconstruct, tile_seed
+from inference import NAMES, load_models, reconstruct, tile_seed, to_rgb
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="Fieldscope | Photo studio", page_icon="🌿", layout="wide")
@@ -74,7 +74,7 @@ with studio:
             if opened.width*opened.height>32000000:
                 st.warning("Please export a copy under 32 megapixels for this hosted demo.")
                 st.stop()
-            im=ImageOps.exif_transpose(opened).convert("RGB")
+            im=to_rgb(ImageOps.exif_transpose(opened))
     except (OSError,UnidentifiedImageError,Image.DecompressionBombError):
         st.error("This image could not be decoded. Try a JPEG or PNG copy.")
         st.stop()

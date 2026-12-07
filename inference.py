@@ -20,6 +20,29 @@ def tile_seed(tile_x=0, tile_y=0, base=SEED):
     return base + 100003 * tile_y + tile_x
 
 
+def to_rgb(image):
+    """Convert any decoded image to 8-bit RGB without discarding data.
+
+    Transparent pixels are composited onto white. 16-bit and float images are
+    scaled to 0-255 (not clipped).
+    """
+    mode = image.mode
+    if mode.startswith("I;16") or mode in ("I", "F"):
+        data = np.asarray(image, dtype=np.float64)
+        if mode.startswith("I;16"):
+            top = 65535.0
+        else:
+            peak = float(data.max()) if data.size else 0.0
+            top = 1.0 if peak <= 1 else 255.0 if peak <= 255 else 65535.0 if peak <= 65535 else peak
+        gray = np.clip(data / top * 255, 0, 255).round().astype(np.uint8)
+        return Image.fromarray(gray, "L").convert("RGB")
+    if mode in ("RGBA", "LA", "PA", "RGBa", "La") or (mode == "P" and "transparency" in image.info):
+        rgba = image.convert("RGBA")
+        white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(white, rgba).convert("RGB")
+    return image.convert("RGB")
+
+
 def load_models():
     manifest = json.loads((ROOT / "models/manifest.json").read_text())
     nets = {}
